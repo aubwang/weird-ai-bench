@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "weird-ai-bench"
+version = "0.1.0"
+description = "Benchmark collaborative lyric writing by language models with meter checks and blind judging."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["llm", "benchmark", "lyrics", "multi-agent", "evaluation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = ["pronouncing>=0.2", "pyyaml>=6", "httpx>=0.25"]
+
+[project.urls]
+Homepage = "https://github.com/aubwang/weird-ai-bench"
+Repository = "https://github.com/aubwang/weird-ai-bench"
+Issues = "https://github.com/aubwang/weird-ai-bench/issues"
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+plot = [
+    "matplotlib>=3.10.9",
+]
+
+[project.scripts]
+weird-ai-bench = "weird_ai_bench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["weird_ai_bench*"]
+
+[tool.setuptools.package-data]
+"weird_ai_bench.data.specs" = ["*.yaml"]
+"weird_ai_bench.data.presets" = ["*.yaml"]
+"weird_ai_bench.data.scenarios" = ["*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["local", ".git", ".venv"]
