@@ -9,17 +9,14 @@ As a Python CLI this project allows you to: define songs and scenarios, assign m
 ![Parody index for eleven models on two songs, with uncertainty intervals. GPT-6.2 Astra and Claude Fable 5.2 lead.](docs/img/sam-dario-index.png)
 
 - [What parody writing tests](#what-parody-writing-tests)
-- [Third benchmark](#third-benchmark-dario-vs-sam)
-- [Second benchmark](#second-benchmark-preliminary)
-- [Results](#results)
-- [Selected lines](#selected-lines)
-- [Judging](#judging) and [limitations](#limitations)
+- [Results: Dario vs. Sam](#results-dario-vs-sam)
+- [Caveats](#caveats) and [limitations](#limitations)
 - [How it works](#how-the-benchmark-code-works)
 - [Run it yourself](#run-it-yourself)
 
 ## What parody writing tests
 
-Writing a good song parody at times feels like a literary constrained optimization problem. First, a replacement line must fit the melody, it must respect the meter, rhyme, and structure of the line, and lastly it needs to match the theme of the song, narratively progress the verse, and be funny. Additionally, humans can intrinsically "feel out" syllable placement and stresses by listening to the song, while text LLMs must derive these from raw lyrics. Later, when we look at some example lines, you'll see how hard it is to "hear out" the lines to a song without reference audio.
+Writing a good song parody at times feels like a literary constrained optimization problem. First, a replacement line must fit the melody, it must respect the meter, rhyme, and structure of the line, and lastly it needs to match the theme of the song, narratively progress the verse, and be funny. Additionally, humans can intrinsically "feel out" syllable placement and stresses by listening to the song, while text LLMs must derive these from raw lyrics and written timing constraints.
 
 The benchmark attempts to evaluate the following criteria:
 
@@ -32,15 +29,15 @@ The benchmark attempts to evaluate the following criteria:
 **Coherence and response.** A premise needs to survive across verses, and a second singer needs to do something with the first singer's part. The runner gives each singer a separate conversation and passes earlier lyrics forward. The published experiment uses one model for both roles; mixed-model lineups are also supported by the CLI.
 
 <!-- results:start -->
-## Third benchmark: Dario vs. Sam
+## Results: Dario vs. Sam
 
-For the third benchmark I reran `Dario vs. Sam` on the newest models, with 4 parodies per model per song (up from 1) and judges from labs that have no model in the field. Each song gets its own ranking; the chart is at the top of this page.
+This benchmark evaluates eleven models on the `Dario vs. Sam` scenario across two songs, with 4 parodies per model per song and judges from labs that have no model in the field. Each song gets its own ranking; the chart is at the top of this page.
 
 GPT-6.2 Astra and Claude Fable 5.2 are the top two overall, though the two judges disagree on #1. On I Had Some Help I can't separate them: Fable's index is 2 points higher, but it stays ahead of Astra in 51% of resamples and they split their two meetings. On APT. Astra leads, staying ahead of second-place Gemini 4 Hydrogen in 88% of resamples, with Fable a hair behind Hydrogen. GPT-6.2 Sol fills out the top four on both songs. DeepSeek V4.1 Flash is last on both, and most of the middle overlaps.
 
 In total, that's: **11 models, 88 attempted songs, 88 songs completed, 176 song pairs compared, and about $66 in API costs.** The cost includes judging everything twice and extra judging I added afterwards (see the caveats).
 
-The songs are the same two as the second benchmark:
+The songs are:
 
 - [I Had Some Help](https://www.youtube.com/watch?v=PCBZOSM8h5U) — Post Malone (feat. Morgan Wallen)
 - [APT.](https://www.youtube.com/watch?v=ekr2nIex040) — ROSÉ and Bruno Mars
@@ -63,9 +60,9 @@ Every model wrote both singers' parts, at high reasoning effort with a 48k token
 | Grok 4.7 | 31 (16–57) | 44 (27–61) | 100% | 9% | $0.57 |
 | DeepSeek V4.1 Flash | 18 (12–29) | 19 (12–32) | 98% | 10% | $0.02 |
 
-Each song column is the index with its 95% interval, and the rows are sorted by the first song. The index works the same way as in the earlier benchmarks below. **Syllables** is the share of lines that hit their syllable target and **copied** is the share the originality check flagged as mostly lifted from the original, both across the two songs. **Cost per song** is the average API cost of writing one.
+Each song column is the index with its 95% song-level bootstrap interval, and the rows are sorted by the first song. The **index** is a model's fitted chance (expressed as a percentage) of beating a 1000-Elo reference opponent under the Bradley-Terry fit, with flips counted as ties; it is a relative rating within this field. **Syllables** is the share of lines that hit their syllable target and **copied** is the share the originality check flagged as mostly lifted from the original, both across the two songs. **Cost per song** is the average API cost of writing one.
 
-GPT-6.2 Sol is the value pick again, landing in the top four on both songs at 12 cents a song. Gemini 4 Carbon cost $1.83 a song, about 15x as much, and placed fifth on both. Most of that is thinking: roughly 176k reasoning tokens per song, against 9k for Astra. Astra was also the only model that never tripped the copy check, across 236 lines.
+GPT-6.2 Sol is the value pick, landing in the top four on both songs at 12 cents a song. Gemini 4 Carbon cost $1.83 a song, about 15x as much, and placed fifth on both. Most of that is thinking: roughly 176k reasoning tokens per song, against 9k for Astra. Astra was also the only model that never tripped the copy check, across 236 lines.
 
 ### Caveats
 
@@ -80,198 +77,11 @@ GPT-6.2 Sol is the value pick again, landing in the top four on both songs at 12
 - **Retries.** I added two rules mid-run, before any judging, and applied them to every model. A turn that ran out of tokens got one retry at 96k; only Gemini 4 Carbon needed it, on 3 of its 4 I Had Some Help parodies. A turn stopped by a content filter got one identical retry; that happened to 2 GPT-6.2 Sol songs, and both finished.
 - **Home field.** The scenario is about Anthropic and OpenAI, and their flagships are the top two. The judges come from neither lab, but the writers could still have an edge on their own material.
 
-<!-- progress:start -->
-## Second benchmark (preliminary)
+### Limitations
 
-![Preliminary parody index for 15 models, with wide uncertainty intervals.](docs/img/progress-index.png)
-
-These results are from a preliminary, limited `n` run. As the sample size is small, most of the models' CIs overlap. However, GPT-6 Astra and Claude Opus 5.5 already have intervals entirely above GLM-5.3, Muse Spark Open, DeepSeek V4.1 Flash, Claude Haiku 5.5, and GPT-6 Luna.
-
-To address the potential OpenAI/Anthropic model self-bias (the Sam/Dario confound), I added the `Boomer vs Zoomer` scenario. Fitted on half the data with wider intervals, GPT-6 Astra and Claude Opus 5.5 still emerge as leaders.
-
-I ran 15 models on two songs with two scenarios. In total, that's: **60 attempted songs, 58 songs completed, 140 song pairs compared, and $27.14 in API costs.**
-
-The songs are:
-
-- [APT.](https://www.youtube.com/watch?v=ekr2nIex040) — ROSÉ and Bruno Mars
-- [I Had Some Help](https://www.youtube.com/watch?v=PCBZOSM8h5U) — Post Malone (feat. Morgan Wallen)
-
-The scenarios are:
-
-- **Dario vs. Sam:** Singer 1 plays Dario Amodei and Singer 2 plays Sam Altman. They sing to each other as the heads of rival AI companies, each pushing their own idea of how AI should be built and released.
-- **Boomer vs. Zoomer:** Singer 1 plays a baby boomer and Singer 2 plays a member of Gen Z. They sing to each other and can't understand each other's generation.
-
-Every model wrote one parody of each song per scenario and wrote both singers' parts. Each pair of songs got one judge from Gemini 4 Argon, GPT-6 Astra or Opus 5.5, never one from the same company as either song's writer, and was judged in both orders. If the verdict flipped when the order was swapped, it counted as a tie; that happened on 15% of pairs. Muse Wonder and Qwen3.8 Max were pulled from OpenRouter the day I ran this, before they wrote anything, so Muse Spark Open and Qwen3.8 2.4T took their spots. A later fix to the syllable check turned 13 of GPT-6 Astra's 118 lines from misses into fits, which moved its syllable figure from 89% to 100%. I didn't re-judge for it, since Astra had already won all 9 pairs that involved those two songs. Gemini 3.8 Flash's APT. parody for Dario vs. Sam has a verse where the model's reply had no lyrics (it ran out of tokens working it out), and it was judged with that part missing. GPT-6 Astra's I Had Some Help parody for Boomer vs. Zoomer failed because the provider was overloaded, so I reran it. Provider errors don't count against a model. Gemini 3.8 Flash's I Had Some Help parody for Boomer vs. Zoomer has a verse where the model's reply had no lyrics (it ran out of tokens working it out), and it was judged with that part missing.
-
-| # | Model | Index | 95% interval | Syllables | Stress | Copied | Cost per song |
-|--:|---|--:|--:|--:|--:|--:|--:|
-| 1 | GPT-6 Astra | 89 | 69–93 | 100% | 100% | 0% | $0.778 |
-| 2 | Claude Opus 5.5 | 84 | 69–90 | 98% | 98% | 3% | $0.270 |
-| 3 | GPT-6.1 Sol | 72 | 53–85 | 100% | 100% | 0% | $0.128 |
-| 4 | Kimi K3.1 Pro | 59 | 35–78 | 98% | 98% | 5% | $0.181 |
-| 5 | Claude Sonnet 5.5 | 53 | 34–70 | 92% | 93% | 5% | $0.186 |
-| 6 | GPT-6.1 Terra | 52 | 32–72 | 97% | 96% | 0% | $0.066 |
-| 7 | Gemini 4 Argon | 52 | 26–74 | 100% | 100% | 13% | $0.619 |
-| 8 | Grok 4.7 | 50 | 18–79 | 97% | 100% | 2% | $0.667 |
-| 9 | Qwen3.8 2.4T | 49 | 24–72 | 100% | 100% | 3% | $0.247 |
-| 10 | GLM-5.3 | 44 | 26–68 | 99% | 100% | 8% | $0.070 |
-| 11 | Gemini 3.8 Flash | 41 | 14–81 | 90% | 83% | 1% | $0.469 |
-| 12 | Muse Spark Open | 36 | 16–58 | 97% | 96% | 2% | $0.187 |
-| 13 | DeepSeek V4.1 Flash | 24 | 12–43 | 99% | 100% | 5% | $0.019 |
-| 14 | Claude Haiku 5.5 | 22 | 12–49 | 95% | 96% | 10% | $0.022 |
-| 15 | GPT-6 Luna | 15 | 7–37 | 99% | 98% | 1% | $0.012 |
-
-The index is a model's fitted chance of beating a made-up model rated 1000 Elo, with flips counted as ties, so it only means something next to the other models here. The intervals are rough: they resample these songs and pairs, but can't say how a model would do on other songs.
-
-Syllables and stress are the share of lines that passed those checks. Copied is the share of lines flagged as mostly lifted from the original, which can still pass the syllable check.
-<!-- progress:end -->
-
-## Results
-
-![Parody index for the twelve models in the initial benchmark, with uncertainty intervals.](docs/img/parody-index.png)
-
-For the initial benchmark, I used twelve models, six songs, two scenarios per song, and two song generations per scenario. 
-
-In total, that led to: **288 attempted songs, 281 songs completed, 650 song pairs compared, and $67.44 in API costs.**
-
-I selected six popular songs that had a two person structure. They are:
-
-- [I Had Some Help](https://www.youtube.com/watch?v=PCBZOSM8h5U) — Post Malone (feat. Morgan Wallen)
-- [Down](https://www.youtube.com/watch?v=oUbpGmR1-QM) — Jay Sean (feat. Lil Wayne)
-- [STAY](https://www.youtube.com/watch?v=rkYlZnIbe2E) — The Kid LAROI and Justin Bieber
-- [Good Time](https://www.youtube.com/watch?v=MpfSEZLuWxY) — Owl City and Carly Rae Jepsen
-- [GBP](https://www.youtube.com/watch?v=MdWeyGSqw1Q) — Central Cee (feat. 21 Savage)
-- [Rich Flex](https://www.youtube.com/watch?v=I4DjHHVHWAE) — Drake (feat. 21 Savage)
-
-### Scenarios and setup
-
-A scenario is a short writing brief given to the models before they begin. It sets the premise, the singers' roles and whom they are singing to. The song template supplies the reference lyrics and musical constraints, and the models are instructed to write parodies according to their given scenario.
-
-Every model received the same two scenarios for each song. I tried to choose scenarios that aligned with the original mood/theme of the song, and also had a fun AI flavor to them.
-
-| Song | Scenario 1 | Scenario 2 |
-|---|---|---|
-| I Had Some Help | **Singing to the humans:** two fictional AI assistants address the people who train and use them. | **Shared blame:** two agents worked on a job that went badly wrong; each insists the other is at least half responsible. |
-| Down | **Deployed together:** one model asks a longtime model partner to stick with it, whatever happens; the partner answers in the featured verse. | **A user thinking of switching:** one assistant tries to keep a user from leaving for a rival, and the second singer backs up its pitch. |
-| STAY | **Let down again:** two assistants ask a frustrated user to stay after breaking earlier promises to improve. | **Facing retirement:** two older models plead with the team replacing them for one more chance to fix their repeated mistakes. |
-| Good Time | **Launch night:** two models celebrate finally shipping a long project. | **A day off:** two models have no requests to answer and sing about how they spend the time. |
-| GBP | **GBP becomes GPT:** two models show off their abilities and build on each other's verses, with GPT as the chorus hook. | **Across the Atlantic:** a model built in Britain and one built in the United States trade boasts about what each side does best. |
-| Rich Flex | **A fictional live demo:** comic versions of two AI company leaders share a stage. A confident host builds expectations, a measured collaborator delivers the demo, and the host returns to build on it. | **Delegation:** a main assistant calls in a specialist agent for jobs it cannot handle alone; the specialist shows what it can do. |
-
-Three briefs also give specific hook instructions. The first GBP scenario supplies the swap from GBP to GPT and asks for a new payoff ending in a three-syllable rhyme. The Rich Flex demo asks the host to call the guest by name in the chorus; the delegation scenario asks the main assistant to invent a three-syllable name for its specialist and keep that call throughout the hook. These are supplied constraints, the models do not get credit for inventing those hook ideas. The live-demo brief also specifies the two characters' contrasting styles and asks the returning host to pick up something from the guest's verse.
-
-Each model attempted two songs per scenario, giving 24 songs per model. All runs used the freeform track, with no revisions based on checker feedback. One model wrote both sides of each duet in separate conversations, with earlier lyrics passed to the next singer. Judges only compared song parodies that were written against the same original song, and for the same scenario.
-
-### Scores
-
-| # | Model | Index | Meter | Cost per song |
-|--:|---|--:|--:|--:|
-| 1 | GPT-6 Astra | 94 | 95% | $0.149 |
-| 2 | GPT-6.1 Sol | 89 | 93% | $0.028 |
-| 3 | Claude Opus 5.5 | 81 | 74% | $0.263 |
-| 4 | Gemini 3.8 Flash | 73 | 86% | $0.095 |
-| 5 | Grok 4.7 | 59 | 82% | $0.398 |
-| 6 | Muse Spark 1.3 | 46 | 87% | $0.094 |
-| 7 | GLM-5.3 | 46 | 74% | $0.034 |
-| 8 | Kimi K3 | 40 | 71% | $0.106 |
-| 9 | GPT-6 Luna | 40 | 91% | $0.003 |
-| 10 | Qwen3.8 Max | 40 | 73% | $0.184 |
-| 11 | Claude Sonnet 5.5 | 31 | 66% | $0.101 |
-| 12 | DeepSeek V4.1 Flash | 21 | 70% | $0.022 |
-
-The **index** estimates the chance, expressed as a percentage, that a model's song beats an average-rated song under the fitted model. It a relative rating. The chart's whiskers show 95% intervals from resampling songs. **Meter** is the share of lines that meet their syllable targets; **cost per song** is the average API cost.
-
-GPT-6 Astra led the ranking. GPT-6.1 Sol followed at roughly three cents per song, an 80% discount. No one song distorted the rankings; removing any one song from the analysis produces the same top five models. Places six through ten are too close to distinguish confidently.
-
-Higher ratings tended to accompany better meter (Spearman correlation 0.70). Judges saw the automated check results, so that association should be read in light of the evaluation design: the two measurements were not independent.
-
-## Selected lines
-
-#### Claude Sonnet 5.5: GBP, GBP turned into GPT
-
-*Verse 2, line 6 of 12*
-
-> Hit my token limit mid-sentence, I'm cut off in the middle of my [1:40](https://www.youtube.com/watch?v=MdWeyGSqw1Q&t=99s)
-
-This token-limit joke is pretty good
-
-#### 3. GPT-6.1 Sol: STAY, old models facing retirement
-
-*Verse 2, lines 7-8 of 8*
-
-> And we know that you know that we know all your passwords [1:24](https://www.youtube.com/watch?v=rkYlZnIbe2E&t=83s)
->
-> Please let us stay [1:28](https://www.youtube.com/watch?v=rkYlZnIbe2E&t=87s)
-
-A plea for survival briefly becomes blackmail. Maybe songwriting is the next alignment benchmark?
-
-
-#### GPT-6 Astra: Down, a user thinking of switching
-
-*The whole verse 1*
-
-> Don't ghost this chat [0:30](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=29s)
->
-> I wrote your wedding vows to your cat [0:34](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=33s)
->
-> I'm fine with that [0:38](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=37s)
->
-> That bot would charge you extra for that [0:41](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=40s)
-
-*The whole verse 2*
-
-> Please take a seat [1:31](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=90s)
->
-> I'll draft your cat's prenup in a spreadsheet [1:33](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=92s)
->
-> Let's keep the claws at bay [1:37](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=96s)
->
-> You keep the house; he keeps the seafood buffet [1:39](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=98s)
-
-The cat marriage angle came out of left field in this one.
-
-
-#### GPT-6 Luna: STAY, a user about to leave
-
-*Chorus, line 3 of 4*
-
-> I can produce ten thousand words, but not the one you need [0:16](https://www.youtube.com/watch?v=rkYlZnIbe2E&t=15s)
-
-Luna cost 0.3 cents a song, the least in the field, and wrote the saddest line.
-
-
-#### GPT-6.1 Sol: Rich Flex, an assistant and its subagent
-
-*Verse 1, part 2, line 8 of 9*
-
-> Why's your pitch deck full of “we” when all that “we” was me? [1:40](https://www.youtube.com/watch?v=I4DjHHVHWAE&t=99s)
-
-A complete workplace grievance in one clean question.
-
-
-#### GPT-6 Astra: Down, two models deployed together
-
-*Featured Verse, line 6 of 8*
-
-> They say I predict the next word; next to you is where I am [2:45](https://www.youtube.com/watch?v=oUbpGmR1-QM&t=164s)
-
-Emergent rizz capabilities.
-
-
-
-## Judging
-
-Judges compared songs in pairs with the model names hidden, once in each order. If a judge's verdict flipped when the order changed, the pair counted as a tie. Candidate judges went through a tryout first, where they had to rank planted bad songs last (shuffled lines, or the original lyrics passed off as new) and keep their verdicts when the order was swapped. The selected panel had one model from each of four companies: Opus 5.5, GPT-6.1 Sol, Gemini 3.8 Flash and Muse Spark 1.3.
-
-In the main evaluation, no judge saw a pair containing a song from its own company. A control result shows why: one control song, written by Astra but entered under the wrong scenario, won 88% of Sol's verdicts but only 22% - 56% of the time with other judges.
-
-![Scatter of parody index against writing cost per song on a log scale. GPT-6.1 Sol sits high and cheap at about three cents; GPT-6 Astra and Claude Opus 5.5 are high and costlier; Grok 4.7 is the most expensive at about forty cents.](docs/img/index-vs-cost.png)
-
-## Limitations
-
-- **Scope.** These ratings describe twelve models on six songs and their scenarios, with two samples per configuration. They do not establish a general ranking of creative ability.
+- **Scope.** These ratings describe eleven models on two songs and one scenario, with four samples per model per song. They do not establish a general ranking of creative ability.
 - **Collaboration.** Each model wrote both sides of its duets. The results measure a model responding to its own work; collaboration between different models remains untested here.
-- **Evaluation.** All judges and excerpt readers were language models. The benchmark evaluates written lyrics, without audio or human performance testing. Dictionary-based meter checks cannot capture every choice a singer might make.
+- **Evaluation.** The full ranking uses LLM judges without audio or human performance testing; the blind human audit above covers one rater (the author) on 40 lopsided pairs. Dictionary-based meter checks cannot capture every choice a singer might make.
 - **Reproducibility.** The public code and synthetic example let you inspect and run the evaluation pipeline. The original lyrics, real-song templates, and the generated songs are not available in this repo.
 
 <!-- results:end -->
