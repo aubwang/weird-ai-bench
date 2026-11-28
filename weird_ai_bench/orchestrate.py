@@ -15,8 +15,8 @@ from pathlib import Path
 from .llm import LLMError, display_name
 from .metrics import section_metrics, summarize_metrics
 from .prompts import (
-    trade_line_task, chorus_task, label, lyric_block, parse_lyrics, render_song_so_far,
-    retry_message, section_task, system_prompt,
+    PROMPT_VERSION, trade_line_task, chorus_task, label, lyric_block, parse_lyrics,
+    render_song_so_far, retry_message, section_task, system_prompt,
 )
 from .scenario import Scenario, load_scenario, scenario_from_dict
 from .spec import RHYTHM_FORMATS, SongSpec, format_lyric, group_label, load_preset, load_spec, result_spec
@@ -443,6 +443,7 @@ class Song:
         result = {
             "version": 2,
             "generation_scoring_version": SCORING_VERSION,
+            "prompt_version": PROMPT_VERSION,
             "history": HISTORY,
             "id": _run_id(cfg, self.scenario.id),
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),

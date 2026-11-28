@@ -14,6 +14,10 @@ from html import escape
 from .craft import COHERENCE, PARODY_CRAFT, describe_craft
 from .scenario import Scenario
 from .spec import SectionSpec, SongSpec, describe_line, describe_section, group_label
+from .verify import COPY_GRAM, COPY_SHARE
+
+# Bump when writer prompt rules change materially; historical runs without it default to 1.
+PROMPT_VERSION = 2
 
 
 def singer_name(cfg, singer: int) -> str | None:
@@ -73,7 +77,9 @@ def system_prompt(spec: SongSpec, cfg, scenario: Scenario, singer: int,
            "the number of lines asked for. Inside the tags, write only the lyrics: no numbering"
            + (", labels, syllable counts, or stress marks." if guided(cfg) else " or labels.")
            + " Anything outside the tags is ignored.")
-    borrow = "You can borrow a few words from the original song, but the lines should be new."
+    borrow = (f"You can borrow a few words from the original song, but the lines should be new "
+              f"(repeating a reference line, or matching {COPY_GRAM}-word phrases across "
+              f"{COPY_SHARE:.0%} or more of a line, is flagged as copied).")
     if guided(cfg):
         # Only songs with settings get the settings rule, so other songs keep the prompt
         # their earlier runs were written under.

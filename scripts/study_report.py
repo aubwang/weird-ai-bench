@@ -15,6 +15,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from weird_ai_bench.chart import COLORS, preference  # noqa: E402
+from weird_ai_bench.leaderboard import _score as rec_score, fit_additive_bt, singer_weights, to_elo  # noqa: E402
+from weird_ai_bench.verify import norm_text  # noqa: E402
 
 LABELS = {
     "anthropic/claude-fable-5.2": "Claude Fable 5.2", "anthropic/claude-opus-5.5": "Claude Opus 5.5",
@@ -46,7 +48,9 @@ def load(study, judging="judging"):
 
 def table(songs):
     """One row per model, sorted by the first song's index. Checks and cost pool both songs."""
-    cost, copied, lines, fit = defaultdict(list), defaultdict(int), defaultdict(int), defaultdict(int)
+    cost = defaultdict(list)
+    copied, copy_total = defaultdict(int), defaultdict(int)
+    syl_pass, syl_total = defaultdict(int), defaultdict(int)
     index = defaultdict(dict)
     for song in songs:
         for run in song["runs"]:
@@ -55,18 +59,114 @@ def table(songs):
             index[row["model"]][song["slug"]] = (f"{preference(row['elo']):.0f} "
                                                  f"({preference(row['elo_lo']):.0f}–{preference(row['elo_hi']):.0f})")
             copied[row["model"]] += row["metrics"]["copied"]
-            lines[row["model"]] += row["metrics"]["copy_checked"]
-            fit[row["model"]] += row["metrics"]["syllables"]["passed"]
+            copy_total[row["model"]] += row["metrics"]["copy_checked"]
+            syl_pass[row["model"]] += row["metrics"]["syllables"]["passed"]
+            syl_total[row["model"]] += row["metrics"]["syllables"]["total"]
     out = ["| Model | " + " | ".join(s["title"] for s in songs) + " | Syllables | Copied | Cost per song |",
            "|---|" + "--:|" * (len(songs) + 3)]
     for row in sorted(songs[0]["lb"]["table"], key=lambda r: -r["elo"]):
         m = row["model"]
+        syl = f"{syl_pass[m] / syl_total[m]:.0%}" if syl_total[m] else "–"
+        cpy = f"{copied[m] / copy_total[m]:.0%}" if copy_total[m] else "–"
         out.append(f"| {label(m)} | " + " | ".join(index[m][s["slug"]] for s in songs)
-                   + f" | {fit[m] / lines[m]:.0%} | {copied[m] / lines[m]:.0%} | ${sum(cost[m]) / len(cost[m]):.2f} |")
+                   + f" | {syl} | {cpy} | ${sum(cost[m]) / len(cost[m]):.2f} |")
     return "\n".join(out)
 
 
-def judge_lines(songs):
+def per_judge_rankings(song):
+    """Fit each judge's resolved verdicts separately on the same prior."""
+    lb = song["lb"]
+    prior_sd = (lb.get("analysis") or {}).get("prior_sd", 1.0)
+    weights_of = {r["id"]: singer_weights(r) for r in song["runs"]}
+    by_judge = defaultdict(list)
+    for rec in lb["records"]:
+        if rec.get("status") == "unresolved" or rec.get("judge") == "forfeit":
+            continue
+        wa, wb = weights_of.get(rec["a"]), weights_of.get(rec["b"])
+        if wa and wb and wa != wb:
+            by_judge[rec["judge"]].append((wa, wb, float(rec_score(rec))))
+    out = {}
+    for judge, comps in by_judge.items():
+        fit = fit_additive_bt(comps, prior_sd=prior_sd)
+        out[judge] = [(m, preference(to_elo(v))) for m, v in sorted(fit.items(), key=lambda kv: -kv[1])]
+    return out
+
+
+def hook_distinctiveness(song):
+    """Unique normalized generated hook (or opening chorus) lines per model across its trials."""
+    by_model = defaultdict(list)
+    for run in song["runs"]:
+        spec = run["spec_snapshot"]
+        hook = None
+        hook_author = None
+        for key in spec["generation_order"]:
+            part = run["parts"].get(key) or {}
+            if part.get("author") in ("fixed", "original"):
+                continue
+            lines = part.get("lines") or []
+            for ls, text in zip(spec["sections"][key]["lines"], lines):
+                if ls.get("hook"):
+                    hook = norm_text(text)
+                    hook_author = part.get("author")
+                    break
+            if hook is not None:
+                break
+        if hook is None:
+            for key in spec["generation_order"]:
+                sec = spec["sections"][key]
+                part = run["parts"].get(key) or {}
+                if part.get("author") in ("fixed", "original"):
+                    continue
+                lines = part.get("lines") or []
+                if sec.get("sung_by") and lines:
+                    hook = norm_text(lines[0])
+                    hook_author = part.get("author")
+                    break
+        if hook is not None:
+            models = run["config"]["models"]
+            model = (models[hook_author - 1]
+                     if isinstance(hook_author, int) and 1 <= hook_author <= len(models)
+                     else models[0])
+            by_model[model].append(hook)
+    return {m: (len(set(hs)), len(hs)) for m, hs in by_model.items()}
+
+
+def retest_noise(study, slug, judging="judging", baseline="judging-first-pass"):
+    """Share of byte-identical judge-pair inputs whose score changed between independent passes."""
+    p1 = study / baseline / slug / "judgments.jsonl"
+    p2 = study / judging / slug / "judgments.jsonl"
+    if not (p1.exists() and p2.exists()) or p1.resolve() == p2.resolve():
+        return {}
+
+    def load_cache(path):
+        rows = {}
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("status") == "unresolved" or not r.get("a_input_sha256"):
+                continue
+            x, y = sorted(((r["a"], r["a_input_sha256"]), (r["b"], r["b_input_sha256"])))
+            score = float(rec_score(r)) if r["a"] == x[0] else 1.0 - float(rec_score(r))
+            rows[(r["judge"], r.get("judge_version"), x, y)] = (score, r.get("responses"))
+        return rows
+
+    first, second = load_cache(p1), load_cache(p2)
+    stats = defaultdict(lambda: [0, 0])  # judge -> [changed, identical]
+    for key, (s1, resp1) in first.items():
+        if key in second:
+            s2, resp2 = second[key]
+            # Skip copied cache entries with identical response payloads rather than independent reruns.
+            if resp1 and resp1 == resp2:
+                continue
+            judge = key[0]
+            stats[judge][1] += 1
+            if abs(s1 - s2) > 1e-9:
+                stats[judge][0] += 1
+    return {j: tuple(v) for j, v in sorted(stats.items())}
+
+
+def judge_lines(songs, study=None, judging="judging"):
     out = []
     for song in songs:
         lb = song["lb"]
@@ -85,6 +185,20 @@ def judge_lines(songs):
         for jp in song["lb"]["judge_pairs"]:
             out.append(f"{song['title']}: both judges leaned the same way on {jp['agree']:.0%} of "
                        f"{jp['pairs']} shared pairs")
+        for judge, ranked in per_judge_rankings(song).items():
+            top = ", ".join(f"{label(m)} {score:.0f}" for m, score in ranked[:4])
+            out.append(f"{song['title']} ({label(judge)} alone): {top}")
+        if lb.get("sensitivity"):
+            ranges = ", ".join(f"{label(m)} {lo}-{hi}" for m, (lo, hi) in lb["sensitivity"]["rank_range"].items())
+            out.append(f"{song['title']} sensitivity rank ranges: {ranges}")
+        hooks = hook_distinctiveness(song)
+        if hooks:
+            summary = ", ".join(f"{label(m)} {u}/{n}" for m, (u, n) in sorted(hooks.items()))
+            out.append(f"{song['title']} distinct hooks: {summary}")
+        if study is not None:
+            for judge, (changed, total) in retest_noise(study, song["slug"], judging).items():
+                out.append(f"{song['title']} retest noise ({label(judge)}): {changed}/{total} "
+                           f"({changed / total:.0%}) identical pairs changed score")
     return out
 
 
@@ -164,7 +278,7 @@ def main():
     args = ap.parse_args()
     plan, songs = load(args.study, args.judging)
     print(table(songs), "\n")
-    print("\n".join(judge_lines(songs)))
+    print("\n".join(judge_lines(songs, args.study, args.judging)))
     if args.out:
         try:
             print(render(plan, songs, args.out, args.title))

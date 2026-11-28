@@ -105,7 +105,8 @@ Tests use `ScriptedClient`, so they don't need the network.
   singers' model strengths weighted by each singer's share of the generated
   lines as performed, so a repeated chorus counts for its writer and a
   self-duet's strength is its model's. It's a MAP fit with a N(0, 1) prior. The
-  intervals resample songs and then the compared pairs. The song is the unit,
+  intervals use a song-level dyadic bootstrap (falling back to pair resampling
+  only when every compared lineup has a single fixed song). The song is the unit,
   since one song sits in several pairs: repeats of a configuration are redrawn
   among themselves, and a song with no repeat is redrawn among its lineup's
   other unrepeated songs, so one sample per configuration still gets an honest

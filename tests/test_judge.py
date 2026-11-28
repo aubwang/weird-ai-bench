@@ -345,3 +345,27 @@ def test_pair_redaction_keeps_setup_terms_and_unchanged_songs_keep_their_cache_k
     assert _judge_input_hash(plain, pair_models(plain, rival)) == _judge_input_hash(plain)
     google = make(["google/gemini-x", "google/gemini-x"])
     assert redact_names("Google it", google, keep=("Google",), pair=pair_models(google, plain)) == "Google it"
+
+
+def test_verbatim_check_notes_stay_unredacted():
+    r = make(["openai/gpt-5", "openai/gpt-5"])
+    r["verification"]["opening"]["lines"][0].update(
+        syllables_ok=True, stress_issues=["syllable 2 lands on 'OpenAI', a weak word"],
+    )
+    pair = pair_models(r, make(["deepseek/ds-x", "deepseek/ds-x"]))
+    # Default check_notes redacts for backward compatibility with cached judgments; verbatim_notes opts out.
+    assert "[AI name]" in check_notes(r, pair)
+    assert "OpenAI" in check_notes(r, pair, verbatim_notes=True)
+    assert "[AI name]" not in check_notes(r, pair, verbatim_notes=True)
+
+
+def test_pairwise_without_check_notes_omits_notes_and_changes_cache_key():
+    from weird_ai_bench.leaderboard import _judge_input_hash
+    a, b = make(), make()
+    c = ScriptedClient(['{"winner": 1}', '{"winner": 2}'])
+    pairwise(a, b, c, "mistralai/mistral-large", include_check_notes=False)
+    for p in prompts(c):
+        assert "Automated checks:" not in p
+        assert "automated check results" not in p
+        assert "judge singability from the text and the target counts." in p
+    assert _judge_input_hash(a, include_check_notes=True) != _judge_input_hash(a, include_check_notes=False)

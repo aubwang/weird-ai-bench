@@ -97,7 +97,7 @@ def group_key(run: dict) -> tuple:
     return (template, scenario, c["names"], c["chorus"], c["track"], c.get("guidance", "full"),
             reference, supplied, c.get("tolerance", 0), retries, gates,
             c.get("temperature"), c.get("effort"), evaluation_version, generation_version,
-            c.get("rhythm", "none"), run.get("history", "full"))
+            c.get("rhythm", "none"), run.get("history", "full"), run.get("prompt_version", 1))
 
 
 def singer_weights(run: dict) -> dict[str, float]:
@@ -427,7 +427,7 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
                 keep_pairs: list[tuple[str, str]] | None = None,
                 keep_judges: dict[str, list[str]] | None = None,
                 second_judge_share: float = 0.0, sensitivity: bool = False,
-                held_out_panel: bool = False) -> dict:
+                held_out_panel: bool = False, include_check_notes: bool = True) -> dict:
     """Rank models from pairwise judgments within groups of identical settings.
 
     `judge_model` is one judge, or a panel. With a panel, each pair is judged by the members that
@@ -461,6 +461,7 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
         if max_judges is not None or second_judge_share:
             raise ValueError("the held-out panel assigns the first judge to all pairs and the second to 25%")
         max_judges, second_judge_share = 1, 0.25
+    judge_settings = _client_judge_settings(client)
     cache: dict[tuple, dict] = {}
     if cache_path.exists():
         for line in cache_path.read_text().splitlines():
@@ -475,7 +476,8 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
                     and all(isinstance(c.get(k), str) for k in ("judge", "a", "b"))
                     and all(_is_sha256(c.get(k)) for k in ("a_input_sha256", "b_input_sha256"))):
                 cache[_ckey(c["judge"], c["a"], c["b"],
-                            c["a_input_sha256"], c["b_input_sha256"])] = c
+                            c["a_input_sha256"], c["b_input_sha256"],
+                            _row_judge_settings(c))] = c
 
     warnings: list[str] = []
     runs, dropped = split_provider_failures(runs)
@@ -601,7 +603,10 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
                 for idx in (i, j):
                     hk = (idx, pair_models(a, b))
                     if hk not in input_hashes:
-                        input_hashes[hk] = _judge_input_hash(runs[idx], hk[1], verbatim=held_out_panel)
+                        input_hashes[hk] = _judge_input_hash(
+                            runs[idx], hk[1], verbatim=held_out_panel,
+                            include_check_notes=include_check_notes,
+                        )
                 panel, forced = panel_for(judges, a, b)
                 if len(judges) > 1 and not forced and len(panel) == 1:
                     sole[(_family_pairing(a, b), panel[0])] += 1
@@ -620,7 +625,8 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
                 for judge in panel:
                     scheduled_by_judge[judge] += 1
                     pm = pair_models(a, b)
-                    key = _ckey(judge, a["id"], b["id"], input_hashes[(i, pm)], input_hashes[(j, pm)])
+                    key = _ckey(judge, a["id"], b["id"], input_hashes[(i, pm)], input_hashes[(j, pm)],
+                                judge_settings)
                     if key in cache and (cached_only or cache[key].get("status") != "unresolved"):
                         rec = cache[key]
                     elif cached_only:
@@ -631,11 +637,20 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
                         continue
                     else:
                         log(f"  judging pair {n}/{len(pairs)} with {judge}")
-                        rec = (pairwise(a, b, client, judge, verbatim=True) if held_out_panel
-                               else pairwise(a, b, client, judge))
+                        kw = {}
+                        if held_out_panel:
+                            kw["verbatim"] = True
+                        if not include_check_notes:
+                            kw["include_check_notes"] = False
+                        rec = pairwise(a, b, client, judge, **kw)
                         rec.setdefault("judge_version", JUDGE_VERSION)
                         rec["a_input_sha256"] = input_hashes[(i, pm)]
                         rec["b_input_sha256"] = input_hashes[(j, pm)]
+                        rec["judge_settings"] = {
+                            "temperature": judge_settings[0],
+                            "effort": judge_settings[1],
+                            "seed": judge_settings[2],
+                        }
                         fh.write(json.dumps(rec) + "\n")
                         fh.flush()
                         cache[key] = rec
@@ -731,6 +746,14 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
             "flips_to_first_shown": to_first, "flips_to_second_shown": to_second,
             "flip_rate": sum(not c for c in consistency) / len(consistency) if consistency else None,
         }
+    counts_per_pair = [len(js) for js in assignments.values()]
+    assigned_judges_per_pair = (
+        {"min": min(counts_per_pair), "max": max(counts_per_pair),
+         "mean": round(sum(counts_per_pair) / len(counts_per_pair), 3),
+         "counts": {str(k): counts_per_pair.count(k) for k in sorted(set(counts_per_pair))}}
+        if counts_per_pair else None
+    )
+    panel_source = "schedule" if (keep_judges and assignments and all(k in keep_judges for k in assignments)) else "policy"
     return {"metrics_version": METRICS_VERSION,
             "meter_deprecated_alias": "adherence",
             "judge": judges[0] if len(judges) == 1 else "panel: " + ", ".join(judges),
@@ -748,8 +771,16 @@ def leaderboard(runs: list[dict], client, judge_model: str | list[str], cache_pa
             "sole_judge_pairs": sole_judge_pairs,
             "assignments": assignments,
             "adjacent": adjacent,
-            "analysis": {"judges": judges, "held_out_panel": held_out_panel, "max_judges": max_judges,
-                         "second_judge_share": second_judge_share, "prior_sd": prior_sd,
+            "analysis": {"judges": judges, "held_out_panel": held_out_panel,
+                         "panel_source": panel_source,
+                         "max_judges": max_judges,
+                         "second_judge_share": second_judge_share,
+                         "assigned_judges_per_pair": assigned_judges_per_pair,
+                         "include_check_notes": include_check_notes,
+                         "judge_temperature": judge_settings[0],
+                         "judge_effort": judge_settings[1],
+                         "judge_seed": judge_settings[2],
+                         "prior_sd": prior_sd,
                          "bootstrap": bootstrap, "seed": seed, "resampled_songs": resampling,
                          "judge_version": JUDGE_VERSION,
                          "metrics_version": METRICS_VERSION},
@@ -789,27 +820,34 @@ def resample_units(runs, groups, weights) -> tuple[list[list[int]], dict[str, in
 def _bootstrap(runs, groups, comparisons, pair_idx, strengths, reps, seed, prior_sd, weights):
     """Percentile intervals for each model, and how often each model stays ahead of the next.
 
-    Each draw resamples songs (see `resample_units`), so every pair a redrawn song is in moves
-    with it: a song sits in several pairs, and those pairs aren't independent. It then resamples
-    the compared pairs, which carries the judges' noise. A model's percentiles use the draws in
-    which at least one of its songs was compared. The intervals are rough: they hold the judges
-    and the set of templates fixed and can't speak for other songs.
+    When songs can be resampled (repeats within a cell, or unrepeated songs pooled across
+    groups), each draw uses a song-level dyadic (pigeonhole) bootstrap: songs are redrawn
+    with replacement and each pair gets weight counts[i] * counts[j], without stacking a
+    second independent pair-resampling layer on top. When every lineup has only one fixed
+    song overall, draws fall back to resampling pairs instead. A model's percentiles use the
+    draws in which at least one of its songs was compared. The intervals are rough: they hold
+    the judges and the set of templates fixed and can't speak for other songs.
     """
     if not reps or not comparisons:
         return {}, []
     rng = random.Random(f"{seed}-bootstrap")
     cells, _ = resample_units(runs, groups, weights)
+    compared = {i for pair in pair_idx for i in pair}
+    resample_songs = any(len(idxs) > 1 and any(i in compared for i in idxs) for idxs in cells)
     draws: dict[str, list[float]] = defaultdict(list)
     fits = []
     for _ in range(reps):
-        counts: dict[int, int] = defaultdict(int)
-        for idxs in cells:
-            for i in rng.choices(idxs, k=len(idxs)):
-                counts[i] += 1
-        taken: dict[int, int] = defaultdict(int)
-        for n in rng.choices(range(len(pair_idx)), k=len(pair_idx)):
-            taken[n] += 1
-        w = [counts[i] * counts[j] * taken[n] for n, (i, j) in enumerate(pair_idx)]
+        if resample_songs:
+            counts: dict[int, int] = defaultdict(int)
+            for idxs in cells:
+                for i in rng.choices(idxs, k=len(idxs)):
+                    counts[i] += 1
+            w = [counts[i] * counts[j] for i, j in pair_idx]
+        else:
+            taken: dict[int, int] = defaultdict(int)
+            for n in rng.choices(range(len(pair_idx)), k=len(pair_idx)):
+                taken[n] += 1
+            w = [taken[n] for n in range(len(pair_idx))]
         fit = fit_additive_bt(comparisons, w, prior_sd)
         # A model with no compared song in this draw has only the prior's mean, which says
         # nothing about its strength. Its interval uses the draws that saw it.
@@ -954,13 +992,17 @@ def sensitivity_checks(runs, comparisons, pair_idx, pair_recs, prior_sd, judges)
     return {"variants": variants, "rank_range": rank_range}
 
 
-def _judge_input_hash(run: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False) -> str:
+def _judge_input_hash(run: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False,
+                      include_check_notes: bool = True) -> str:
     """A hash of what the judge sees, so rescoring a run or editing a prompt misses the cache.
 
     `pair` is the comparison's models: redaction depends on them, and a song whose text the
     pair doesn't change hashes the same as before.
     """
-    return hashlib.sha256(json.dumps(judge_inputs(run, pair, verbatim), ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(judge_inputs(run, pair, verbatim, include_check_notes=include_check_notes),
+                   ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def _is_sha256(value) -> bool:
@@ -968,6 +1010,18 @@ def _is_sha256(value) -> bool:
             and all(c in "0123456789abcdef" for c in value))
 
 
-def _ckey(judge: str, a: str, b: str, a_hash: str, b_hash: str) -> tuple:
+def _client_judge_settings(client) -> tuple:
+    return (getattr(client, "temperature", None),
+            getattr(client, "effort", None),
+            getattr(client, "seed", None))
+
+
+def _row_judge_settings(row: dict) -> tuple:
+    s = row.get("judge_settings") or {}
+    return (s.get("temperature"), s.get("effort"), s.get("seed"))
+
+
+def _ckey(judge: str, a: str, b: str, a_hash: str, b_hash: str,
+          settings: tuple = (None, None, None)) -> tuple:
     x, y = sorted(((a, a_hash), (b, b_hash)))
-    return judge, JUDGE_VERSION, x, y
+    return judge, JUDGE_VERSION, x, y, settings

@@ -133,7 +133,8 @@ def redact_names(text: str, result: dict, keep: tuple[str, ...] = (),
     return pattern.sub(sub, text)
 
 
-def _context(result: dict, pair: tuple[str, ...] | None = None) -> str:
+def _context(result: dict, pair: tuple[str, ...] | None = None,
+             include_check_notes: bool = True) -> str:
     spec = result_spec(result)
     cfg = result["config"]
     chorus_note = {
@@ -202,14 +203,19 @@ def _context(result: dict, pair: tuple[str, ...] | None = None) -> str:
         settings_note += ("Timing maps use quarter-note beats, zero-based onsets and one list of "
                           "note durations per syllable; gaps are rests. They describe the target "
                           "rhythm, not evidence of an actual sung performance. ")
+    check_guidance = (
+        "You can't hear it, so judge singability from the text, the target counts, and the "
+        "automated check results listed after each song. The checker counts syllables and rhymes "
+        "from a pronouncing dictionary and can be wrong about how a word is sung, so weigh each "
+        "miss by how much it would hurt a real performance. "
+        if include_check_notes else
+        "You can't hear it, so judge singability from the text and the target counts. "
+    )
     return (
         f'This is a parody written by {by} to the tune of "{spec.title}" '
         f"({spec.artist}). {chorus_note}\n\n{setup_note}\n\n{ref_note}{refrain_note}"
         f"{craft_note}Target syllables per line:\n{syllable_map(spec)}\n\n{internal_note}"
-        f"You can't hear it, so judge singability from the text, the target counts, and the "
-        f"automated check results listed after each song. The checker counts syllables and rhymes "
-        f"from a pronouncing dictionary and can be wrong about how a word is sung, so weigh each "
-        f"miss by how much it would hurt a real performance. {settings_note}"
+        f"{check_guidance}{settings_note}"
         f"Text inside <adlib> tags is an uncounted ad-lib, not part of the main line's meter or rhyme."
     )
 
@@ -220,7 +226,7 @@ def _names_a_model(name: str, result: dict) -> bool:
     return probe != name
 
 
-def check_notes(result: dict, pair: tuple[str, ...] | None = None) -> str:
+def check_notes(result: dict, pair: tuple[str, ...] | None = None, verbatim_notes: bool = False) -> str:
     """The automated meter, rhyme, and copying misses in the generated sections, as plain text."""
     spec = result_spec(result)
     verification = result.get("verification") or {}
@@ -261,6 +267,8 @@ def check_notes(result: dict, pair: tuple[str, ...] | None = None) -> str:
             notes.append(f"- {sec.label}: " + "; ".join(found) + ".")
     head = f"Automated checks: {ok} of {total} generated lines are within their syllable targets."
     text = head + ("\n" + "\n".join(notes) if notes else " No other misses.")
+    if verbatim_notes:
+        return text
     return redact_names(text, result, (spec.title, spec.artist, *scenario_terms(result, pair)), pair)
 
 
@@ -312,21 +320,27 @@ def scenario_terms(result: dict, pair: tuple[str, ...] | None = None) -> tuple[s
     return tuple(n for n in names if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", setup, re.I))
 
 
-def judge_inputs(result: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False) -> list:
+def judge_inputs(result: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False,
+                 include_check_notes: bool = True) -> list:
     """Everything the judge sees about one song, for cache keys.
 
     In a pairwise comparison, what the judge sees depends on the other song's models too
     (see redact_names), so pass `pair`: songs whose text doesn't change keep their old key.
     """
     # Pairwise prompts include the criteria's definitions, not just their names.
-    return [_context(result, pair), _sheet(result, pair, verbatim), criteria(result)]
+    return [_context(result, pair, include_check_notes=include_check_notes),
+            _sheet(result, pair, verbatim, include_check_notes=include_check_notes),
+            criteria(result)]
 
 
-def _sheet(result: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False) -> str:
+def _sheet(result: dict, pair: tuple[str, ...] | None = None, verbatim: bool = False,
+           include_check_notes: bool = True, verbatim_notes: bool = False) -> str:
     sheet = render_sheet(result, blind=True, show_scores=False)
     if not verbatim:
         sheet = redact_names(sheet, result, scenario_terms(result, pair), pair)
-    return f"{sheet}\n\n{check_notes(result, pair)}" if result.get("verification") else sheet
+    if include_check_notes and result.get("verification"):
+        return f"{sheet}\n\n{check_notes(result, pair, verbatim_notes=verbatim_notes)}"
+    return sheet
 
 
 def blend_singability(scores: dict, adherence: dict[str, float]) -> None:
@@ -380,7 +394,8 @@ def pair_models(a: dict, b: dict) -> tuple[str, ...]:
     return tuple(sorted({*a["config"]["models"], *b["config"]["models"]}))
 
 
-def pairwise(a: dict, b: dict, client, judge_model: str, verbatim: bool = False) -> dict:
+def pairwise(a: dict, b: dict, client, judge_model: str, verbatim: bool = False,
+             include_check_notes: bool = True) -> dict:
     """Compare both orders; an invalid or failed response leaves the pair unresolved."""
     votes = []
     responses = []
@@ -389,7 +404,8 @@ def pairwise(a: dict, b: dict, client, judge_model: str, verbatim: bool = False)
     weigh = ", ".join(k.replace("_", " ") for k in criteria(a) if k in crit_b)
     pair = pair_models(a, b)
     for first, second, flip in ((a, b, False), (b, a, True)):
-        ctx1, ctx2 = _context(first, pair), _context(second, pair)
+        ctx1 = _context(first, pair, include_check_notes=include_check_notes)
+        ctx2 = _context(second, pair, include_check_notes=include_check_notes)
         ask = (f"Which is the better parody overall, weighing {weigh}? Weigh them together "
                "into one overall verdict; no single criterion decides it.\n\n")
         # Every judge gets the same definitions, so judges differ in taste, not in what
@@ -406,16 +422,18 @@ def pairwise(a: dict, b: dict, client, judge_model: str, verbatim: bool = False)
                     "SONG 1 criteria:\n" + definitions(crit1) + "\n\n"
                     "SONG 2 criteria:\n" + definitions(crit2) + "\n\n")
         shared = 0  # characters every pair in this group sends identically, for caching
+        sheet1 = _sheet(first, pair, verbatim, include_check_notes=include_check_notes)
+        sheet2 = _sheet(second, pair, verbatim, include_check_notes=include_check_notes)
         if ctx1 == ctx2:
             prompt = f"{ctx1}\n\nHere are two songs written under the same setup. {ask}"
             shared = len(prompt)
-            prompt += f"SONG 1:\n\n{_sheet(first, pair, verbatim)}\n\nSONG 2:\n\n{_sheet(second, pair, verbatim)}\n\n"
+            prompt += f"SONG 1:\n\n{sheet1}\n\nSONG 2:\n\n{sheet2}\n\n"
         else:
             prompt = (f"Here are two songs, each written under its own setup. {ask}"
                       f"SONG 1 was written under this setup:\n\n{ctx1}\n\n"
-                      f"SONG 1:\n\n{_sheet(first, pair, verbatim)}\n\n"
+                      f"SONG 1:\n\n{sheet1}\n\n"
                       f"SONG 2 was written under this setup:\n\n{ctx2}\n\n"
-                      f"SONG 2:\n\n{_sheet(second, pair, verbatim)}\n\n")
+                      f"SONG 2:\n\n{sheet2}\n\n")
         prompt += 'Reply with JSON only: {"winner": 1 or 2 or "tie", "reason": "one sentence"}'
         response = {"order": [first["id"], second["id"]], "raw_text": None,
                     "reason": None, "cost": None, "error": None, "error_kind": None,

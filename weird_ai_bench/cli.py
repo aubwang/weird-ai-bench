@@ -495,7 +495,12 @@ def cmd_leaderboard(args) -> int:
     if args.max_judges_per_pair is not None and args.max_judges_per_pair < 1:
         _log("--max-judges-per-pair must be at least 1")
         return 2
-    client = OpenRouterClient(max_tokens=args.max_tokens)
+    if args.cached_only:
+        client = argparse.Namespace(temperature=args.temperature, effort=args.effort,
+                                    seed=args.judge_seed)
+    else:
+        client = OpenRouterClient(max_tokens=args.max_tokens, temperature=args.temperature,
+                                  effort=args.effort, seed=args.judge_seed)
     first = Path(args.paths[0])
     cache = (first if first.is_dir() else first.parent) / "judgments.jsonl"
     judges = args.judge[0] if len(args.judge) == 1 else args.judge
@@ -507,10 +512,12 @@ def cmd_leaderboard(args) -> int:
     keep = [tuple(p) for p in saved["pairs"]] if "pairs" in saved else None
     lb = leaderboard(runs, client, judges, cache, max_pairs=args.max_pairs,
                      seed=args.seed or 0, mix=args.mix, log=_log, bootstrap=args.bootstrap,
-                     prior_sd=args.prior_sd, max_judges=args.max_judges_per_pair,
+                     prior_sd=args.prior_sd, cached_only=args.cached_only,
+                     max_judges=args.max_judges_per_pair,
                      keep_pairs=keep, keep_judges=saved.get("judges"),
                      second_judge_share=args.second_judge_share, sensitivity=args.sensitivity,
-                     held_out_panel=args.held_out_panel)
+                     held_out_panel=args.held_out_panel,
+                     include_check_notes=not args.no_check_notes)
     if schedule:
         schedule.parent.mkdir(parents=True, exist_ok=True)
         # Pairs and their judges both stay fixed, so adding a judge or songs later never
@@ -563,8 +570,12 @@ def cmd_leaderboard(args) -> int:
             how.append(f"{kinds['across_groups']} unrepeated songs among their model's other songs")
         if kinds.get("fixed"):
             how.append(f"{kinds['fixed']} left fixed")
-        print("\nIntervals resample songs (" + ", ".join(how) + ") and the compared pairs; they hold "
-              "the judges and templates fixed, so treat them as rough. Overlap is not a ranking test:")
+        if kinds.get("within_cell") or kinds.get("across_groups"):
+            print("\nIntervals resample songs (" + ", ".join(how) + "); they hold "
+                  "the judges and templates fixed, so treat them as rough. Overlap is not a ranking test:")
+        else:
+            print("\nIntervals resample the compared pairs (every lineup has only one song); they hold "
+                  "the judges and templates fixed, so treat them as rough. Overlap is not a ranking test:")
         for a in lb.get("adjacent") or []:
             print(f"  {a['higher']} stays ahead of {a['lower']} in {a['ahead_share']:.0%} of resamples "
                   f"(difference {a['elo_diff']:+} Elo, {a['elo_diff_lo']:+} to {a['elo_diff_hi']:+})")
@@ -721,6 +732,14 @@ def main(argv=None) -> int:
     p.add_argument("--prior-sd", type=float, default=1.0,
                    help="spread of the prior on model strengths, in logits")
     p.add_argument("--seed", type=int)
+    p.add_argument("--temperature", type=float, help="judge sampling temperature")
+    p.add_argument("--effort", choices=["minimal", "low", "medium", "high"],
+                   help="judge reasoning effort, for models that support it")
+    p.add_argument("--judge-seed", type=int, help="sampling seed passed to the judge model")
+    p.add_argument("--no-check-notes", action="store_true",
+                   help="hide automated check results from the judge prompt (for checker-blind judging or ablations)")
+    p.add_argument("--cached-only", action="store_true",
+                   help="refit from cached judgments only; make no API calls")
     p.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOKENS)
     p.set_defaults(func=cmd_leaderboard)
 

@@ -910,3 +910,63 @@ def test_held_out_panel_preserves_lyrics_and_assigns_primary_to_every_pair(tmp_p
     assert lb._judge_input_hash(runs[0]) != lb._judge_input_hash(runs[0], verbatim=True)
     with pytest.raises(ValueError, match="outside the writer families"):
         leaderboard(runs, client, [models[0], judges[1]], cache, held_out_panel=True)
+
+
+def test_bootstrap_uses_song_pigeonhole_weights_without_pair_multiplier(monkeypatch):
+    runs = [fake_run(f"{m}{k}", [f"{m}/x"] * 2) for m in "abc" for k in range(4)]
+    groups = defaultdict(list)
+    for i, r in enumerate(runs):
+        groups[group_key(r)].append(i)
+    weights = [singer_weights(r) for r in runs]
+    pair_idx = [(i, j) for i in range(len(runs)) for j in range(i + 1, len(runs))
+                if runs[i]["config"]["models"] != runs[j]["config"]["models"]]
+    comps = [(weights[i], weights[j], 1.0) for i, j in pair_idx]
+    seen = []
+    real = lb.fit_additive_bt
+    monkeypatch.setattr(lb, "fit_additive_bt", lambda c, w=None, sd=1.0: seen.append(w) or real(c, w, sd))
+    lb._bootstrap(runs, groups, comps, pair_idx, real(comps), 20, 0, 1.0, weights)
+    # In a pure song-level pigeonhole bootstrap over 3 models x 4 songs, every draw has
+    # sum_{i in A, j in B} counts[i] * counts[j] = 4 * 4 = 16 per model pair -> total 48.
+    assert all(sum(w) == 48 for w in seen)
+
+
+def test_panel_metadata_reflects_expanded_keep_judges_and_client_settings(tmp_path):
+    models = ["openai/gpt-5", "anthropic/claude-sonnet-5", "google/gemini"]
+    runs = [fake_run(f"r{i}", [m, m]) for i, m in enumerate(models)]
+    judges = ["meta/muse-spark-open", "mistralai/mistral-large-4-0"]
+    cache = tmp_path / "judgments.jsonl"
+
+    class ConfiguredClient(ScriptedClient):
+        def __init__(self, responses, temperature=None, effort=None, seed=None):
+            super().__init__(responses)
+            self.temperature = temperature
+            self.effort = effort
+            self.seed = seed
+
+    client = ConfiguredClient(['{"winner": 1}', '{"winner": 2}'] * 6, temperature=0.0, effort="medium", seed=42)
+    keep_judges = {lb.pair_key(runs[i]["id"], runs[j]["id"]): list(judges)
+                   for i in range(3) for j in range(i + 1, 3)}
+    out = leaderboard(runs, client, judges, cache, max_pairs=3, bootstrap=0,
+                      held_out_panel=True, keep_judges=keep_judges, include_check_notes=False)
+    an = out["analysis"]
+    assert an["panel_source"] == "schedule"
+    assert an["assigned_judges_per_pair"] == {"min": 2, "max": 2, "mean": 2.0, "counts": {"2": 3}}
+    assert an["include_check_notes"] is False
+    assert an["judge_temperature"] == 0.0
+    assert an["judge_effort"] == "medium"
+    assert an["judge_seed"] == 42
+    # Changing judge sampling settings misses the cache rather than mislabeling old verdicts.
+    other = ConfiguredClient(['{"winner": 1}', '{"winner": 2}'] * 6, temperature=0.7, effort="medium", seed=42)
+    leaderboard(runs, other, judges, cache, max_pairs=3, bootstrap=0,
+                held_out_panel=True, keep_judges=keep_judges, include_check_notes=False)
+    assert len(other.calls) == 12
+
+
+def test_prompt_version_separates_new_runs_from_historical_runs():
+    r_new = Song(RunConfig(["a/x", "b/y"], track="freeform"),
+                 ScriptedClient(["<lyrics>We chase the dawn\nWe head for town</lyrics>",
+                                 "<lyrics>A moon stays high</lyrics>", "<lyrics>Take me along</lyrics>",
+                                 "<lyrics>I'll meet you there</lyrics>", "<lyrics>Now we head for town</lyrics>"])).run()
+    r_old = {k: v for k, v in r_new.items() if k != "prompt_version"}
+    assert r_new["prompt_version"] == 2
+    assert group_key(r_new) != group_key(r_old)
