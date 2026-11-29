@@ -9,7 +9,8 @@ As a Python CLI this project allows you to: define songs and scenarios, assign m
 ![Parody index for eleven models on two songs, with uncertainty intervals. GPT-6.2 Astra and Claude Fable 5.2 lead.](docs/img/sam-dario-index.png)
 
 - [What parody writing tests](#what-parody-writing-tests)
-- [Results: Dario vs. Sam](#results-dario-vs-sam)
+- [The results: A Dario vs. Sam parody](#the-results-a-dario-vs-sam-parody)
+- [Selected lines](#selected-lines)
 - [Caveats](#caveats) and [limitations](#limitations)
 - [How it works](#how-the-benchmark-code-works)
 - [Run it yourself](#run-it-yourself)
@@ -33,7 +34,7 @@ This repo is my attempt to benchmark AI on writing parody lyrics. It looks at th
 
 This benchmark evaluates eleven models that are asked to write song parodies based on a `Dario vs Sam` AI lab rivalry scenario. I used two unique song templates or base songs, which are:
 
-- [I Had Some Help](https://www.youtube.com/watch?v=PCBZOSM8h5U) — Post Malone (feat. Morgan Wallen)
+- [I Had Some Help](https://www.youtube.com/watch?v=4QIZE708gJ4) — Post Malone (feat. Morgan Wallen)
 - [APT.](https://www.youtube.com/watch?v=ekr2nIex040) — ROSÉ and Bruno Mars
 
 Every model wrote both singers' parts, at high reasoning effort with a 48k token limit per turn. Each parody was compared pairwise against 4 other models' parodies of the same song.
@@ -42,7 +43,7 @@ Muse Spark Open and Mistral Large 4.0 each judged every pair, with the writers h
 
 If a judge's verdict flipped when the order was swapped, it counted as a tie from that judge, and a pair's score is the average of the two judges. 
 
-As a small sanity/taste check, I also evaluated a subset of the matchups and compared my votes against the judges' votes. I agreed with the judges' outcome in 64% of "I Had Some Help" pairs and 57% of "APT." pairs.
+As a small sanity/taste check, I also evaluated 40 matchups blind (20 per song, chosen for the largest automated-check gaps) and compared my votes against the judges' votes. On pairs where both sides picked a clear winner, I agreed with Mistral Large 4.0 83% of the time (24/29) and with Muse Spark Open 74% of the time (20/27), with the remaining 11 and 13 pairs involving a tie or order-flip from one side.
 
 
 In total, the below table represents: **11 models, 88 song parodies written, 176 song pairs compared, and about $66 in API costs.** The cost includes judging everything twice and extra judging I added afterwards (see the caveats).
@@ -71,6 +72,78 @@ Overall, as expected, the heavier proprietary models tended to perform the best,
 GPT-6.2 Sol is the high performing value pick, landing in the top four on both songs at just 12 cents a song. Interestingly, Gemini 4 Hydrogen at $0.57 a song outperformed the larger Gemini 4 Carbon at $1.83 a song, despite Carbon supposedly being the larger and more compute heavy model. Gemini Carbon actually thought the most (at least CoT wise) at roughly 176k reasoning tokens per song. 
 
 Claude Opus also put in a surprisingly disappointing performance, scoring roughly the same as Kimi K3.1. This is despite Opus being a large model and a relative of Fable, who is a top performer at #1 and #3.
+
+### Selected lines
+
+#### 1. GPT-6.2 Astra — APT.
+
+*Bridge — [listen at 1:40](https://www.youtube.com/watch?v=ekr2nIex040&t=100s) (begins after the spoken lead-in)*
+
+> *(spoken)* So I'm yanking the handbrake, handbrake, handbrake!
+>
+> *(sung)* Hang on, hang on, it says “Upgrade.”
+>
+> Tap, tap, tap, tap, tap! It says “Upgrade.”
+>
+> Call Claude, call Claude! He says “Upgrade.”
+>
+> Claude, it's me, your dad! He says “Upgrade.”
+
+Even Claude's own creator can't get past the paywall—and **HAND**-brake matches the falling stress of the original line while the held note on "dad" leaves the plea hanging right before the final refrain.
+
+#### 2. Claude Fable 5.2 — I Had Some Help
+
+*Verse 2, lines 5–8 — [listen at 1:40](https://www.youtube.com/watch?v=4QIZE708gJ4&t=100s)*
+
+> You wrote your bot a document
+>
+> After all that Bezos spent
+>
+> I ain't nonprofit, you ain't innocent
+>
+> Can't safety-wash one cent
+
+Four tight lines hitting Constitutional AI, Amazon backing, and the nonprofit tension, closing cleanly on "Can't safety-wash one cent."
+
+#### 3. GPT-6.2 Sol — APT.
+
+*Verse 2, lines 1–4 — [listen at 0:58](https://www.youtube.com/watch?v=ekr2nIex040&t=58s)*
+
+> Ship it Friday, ship it Friday, ship it Friday at five.
+>
+> Turn those red flags into party lights.
+>
+> I’m talking ship, tweet, crash, learn, patch it by dawn, come on.
+>
+> Beta, beta, drinks on me. Tests on you.
+
+The 12-cent value pick turning a reckless Friday deploy into Bruno Mars's party-host verse—and handing the users the QA bill in the exact same syllable count as "drinks on me."
+
+#### 4. Gemini 4 Hydrogen — I Had Some Help
+
+*Chorus, lines 4–6 — [listen at 1:10](https://www.youtube.com/watch?v=4QIZE708gJ4&t=70s)*
+
+> Been scrapin' ev'ry website, headin' straight for jail.
+>
+> They say loud doom makes the cloud boom.
+>
+> Bro, you helped me scale!
+
+"They say loud doom makes the cloud boom" is the sharpest one-line summary of the two labs' shared incentive in the whole run, landing on a clean one-note-per-syllable chorus closer.
+
+#### 5. Claude Opus 5.5 — I Had Some Help
+
+*Verse 1, lines 5–8 — [listen at 0:48](https://www.youtube.com/watch?v=4QIZE708gJ4&t=48s)*
+
+> Why'd you mock my fears if you
+>
+> wrote some doomsday blog posts, one or two?
+>
+> Gas masks in your bunker with a sea view?
+>
+> I learned from you:
+
+A mid-table model still landing a sharp verse—"bunker with a sea view" sells the punchline, and "I learned from you" flips the accusation into a former employee crediting his old boss.
 
 ### Caveats
 
