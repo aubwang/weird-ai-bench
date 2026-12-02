@@ -202,11 +202,25 @@ def judge_lines(songs, study=None, judging="judging"):
     return out
 
 
-def render(plan, songs, out, title):
+def render(plan, songs, out, title, bar_stickers=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.patches import FancyBboxPatch
+    from matplotlib.patches import FancyBboxPatch, Polygon, Rectangle
+    from PIL import Image
+
+    stickers = {}
+    if bar_stickers is not None:
+        with Image.open(bar_stickers[1]) as asset:
+            pair = asset.convert("RGBA")
+        midpoint = pair.width // 2
+        for provider, left, right in (("openai", 0, midpoint), ("anthropic", midpoint, pair.width)):
+            sticker = pair.crop((left, 0, right, pair.height))
+            alpha = sticker.getchannel("A").point(lambda value: 255 if value >= 128 else 0)
+            box = alpha.getbbox()
+            if box is not None:
+                x0, y0, x1, y1 = box
+                stickers[provider] = sticker.crop((x0 - 8, y0 - 8, x1 + 8, y1 + 8))
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": "none"})
     n = len(songs)
@@ -226,6 +240,7 @@ def render(plan, songs, out, title):
         ax = fig.add_axes([.06, y(top + 3.25), .89, 3.0 / height])
         rows = sorted(song["lb"]["table"], key=lambda r: -r["elo"])
         fig.text(.06, y(top), song["title"], fontsize=17, weight="bold", color=INK)
+        panel_stickers = stickers.copy() if bar_stickers and song["slug"] == bar_stickers[0] else {}
         # The second judge's coverage can differ by song, so each panel states its own.
         by_judge = song["lb"]["by_judge"]
         judges = song["lb"]["judges"]
@@ -246,13 +261,41 @@ def render(plan, songs, out, title):
             provider = row["model"].split("/")[0]
             score = preference(row["elo"])
             lo, hi = preference(row["elo_lo"]), preference(row["elo_hi"])
-            ax.add_patch(FancyBboxPatch((i - .36, 0), .72, score, boxstyle="round,pad=0,rounding_size=0.1",
-                                        facecolor=COLORS.get(provider, "#777d88"), edgecolor="none", zorder=3))
+            bar = FancyBboxPatch((i - .36, 0), .72, score, boxstyle="round,pad=0,rounding_size=0.1",
+                                 facecolor=COLORS.get(provider, "#777d88"), edgecolor="none", zorder=3)
+            ax.add_patch(bar)
             # The number sits at the foot of the bar so the whisker never crosses it.
             ax.text(i, 2.2, f"{score:.0f}", ha="center", va="bottom", color="white", fontsize=13,
                     weight="bold", zorder=6)
             ax.vlines(i, lo, hi, color="#333333", linewidth=1.15, zorder=5)
             ax.hlines([lo, hi], i - .09, i + .09, color="#333333", linewidth=1.15, zorder=5)
+            sticker = panel_stickers.pop(provider, None)
+            if sticker is not None:
+                # Fit between the score label and the lower whisker cap.
+                height_available = min(33, min(lo, score) - 17)
+                if height_available > 0:
+                    # Clip the staggered bolts above the score, leaving the bar fill visible.
+                    footer = 10
+                    field = Rectangle((i - .36, footer), .72, score - footer, transform=ax.transData)
+                    # Size the bolt in physical units so the narrow, stepped silhouette
+                    # keeps its proportions as the model count changes.
+                    dx, dy = ax.transData.transform((1, 1)) - ax.transData.transform((0, 0))
+                    bolt_height = .45 * dx / dy
+                    bolt = ((.64, 1), (.52, .54), (1, .56), (.24, 0), (.44, .38), (0, .36))
+                    band = 0
+                    bottom = footer - bolt_height * .48
+                    while bottom < score:
+                        for col in range(3):
+                            left = i - .49 + .50 * col - .25 * (band % 2)
+                            points = [(left + .45 * .42 * u, bottom + bolt_height * v) for u, v in bolt]
+                            flash = Polygon(points, facecolor="white", edgecolor="none", zorder=4)
+                            ax.add_patch(flash)
+                            flash.set_clip_path(field)
+                        band += 1
+                        bottom += bolt_height * 1.16
+                    artwork = ax.inset_axes([i - .31, 14, .62, height_available], transform=ax.transData)
+                    artwork.imshow(sticker, interpolation="lanczos")
+                    artwork.set_axis_off()
             names.append(label(row["model"]) + "\n" + provider)
         ax.set_xticks(range(len(rows)), names, rotation=40, ha="right", color=INK, fontsize=10)
     per = len(songs[0]["runs"]) // len(plan["models"])
@@ -275,13 +318,17 @@ def main():
     ap.add_argument("--out", type=Path, help="output stem for the PNG; omit to print the table only")
     ap.add_argument("--title", default="weird ai bench parody index: Dario vs. Sam")
     ap.add_argument("--judging", default="judging", help="folder under STUDY holding the judging pass")
+    ap.add_argument("--bar-stickers", nargs=2, metavar=("SONG_SLUG", "IMAGE"),
+                    help="place a transparent sticker pair in the top OpenAI (left) and Anthropic (right) bars")
     args = ap.parse_args()
     plan, songs = load(args.study, args.judging)
+    if args.bar_stickers and args.bar_stickers[0] not in {song["slug"] for song in songs}:
+        ap.error(f"no panel for song slug {args.bar_stickers[0]!r}")
     print(table(songs), "\n")
     print("\n".join(judge_lines(songs, args.study, args.judging)))
     if args.out:
         try:
-            print(render(plan, songs, args.out, args.title))
+            print(render(plan, songs, args.out, args.title, args.bar_stickers))
         except ImportError:
             ap.error("install plotting support with: uv sync --extra plot")
     return 0
