@@ -2,11 +2,13 @@
 
 **A benchmark for creative writing under constraints: can a language model write a parody that works as a song?**
 
+![Parody artwork of two men clasping hands under fireworks.](docs/img/parody-artwork.png)
+
+![Parody index for eleven models on two songs, with uncertainty intervals. GPT-6.2 Astra and Claude Fable 5.2 lead.](docs/img/sam-dario-index.png)
+
 Inspired by those Youtube parodies of the early 2010s, weird ai bench asks models to rewrite songs while keeping their rhythm, rhyme and structure. The challenge is to write funny lyrics, keep the spirit and theme of the original song, and to leave room for another (AI) singer to answer. Verse mechanics are checked and graded deterministically, and blind AI judges pick between two candidate songs.
 
 As a Python CLI this project allows you to: define songs and scenarios, assign models to singer roles, and compare the results of the automated grading and LLM judges. All prompts, responses, checks and retries from a run are saved for later inspection.
-
-![Parody index for eleven models on two songs, with uncertainty intervals. GPT-6.2 Astra and Claude Fable 5.2 lead.](docs/img/sam-dario-index.png)
 
 - [What parody writing tests](#what-parody-writing-tests)
 - [The results: A Dario vs. Sam parody](#the-results-a-dario-vs-sam-parody)
